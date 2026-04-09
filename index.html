@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Tennis Ultimate Online</title>
+
+<style>
+body {
+  text-align:center;
+  background:#0a0a0a;
+  color:#00ffff;
+  margin:0;
+  font-family:sans-serif;
+  -webkit-user-select:none;
+  user-select:none;
+}
+
+canvas {
+  display:block;
+  margin:auto;
+  width:95%;
+  max-width:800px;
+  height:auto;
+  border:3px solid #00ffff;
+  background:#111;
+}
+
+button {
+  font-size:16px;
+  padding:10px;
+  margin:5px;
+  background:#111;
+  color:#00ffff;
+  border:2px solid #00ffff;
+  border-radius:10px;
+  touch-action: manipulation;
+}
+
+.controls {
+  display:flex;
+  justify-content:space-around;
+}
+</style>
+</head>
+
+<body>
+
+<h2>🎾 TENNIS ULTIMATE</h2>
+
+<button onclick="startGame()">START</button>
+<button onclick="aiMode=!aiMode">AI ON/OFF</button>
+
+<br>
+<input id="room" placeholder="部屋コード">
+<button onclick="joinRoom()">接続</button>
+
+<canvas id="game" width="800" height="400"></canvas>
+
+<div class="controls">
+  <div>
+    <button ontouchstart="keys.up1=true" ontouchend="keys.up1=false">⬆</button><br>
+    <button ontouchstart="keys.down1=true" ontouchend="keys.down1=false">⬇</button><br>
+    <button ontouchstart="keys.hit1=true" ontouchend="keys.hit1=false">打つ</button>
+  </div>
+
+  <div>
+    <button ontouchstart="keys.up2=true" ontouchend="keys.up2=false">⬆</button><br>
+    <button ontouchstart="keys.down2=true" ontouchend="keys.down2=false">⬇</button><br>
+    <button ontouchstart="keys.hit2=true" ontouchend="keys.hit2=false">打つ</button>
+  </div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let leftY=150, rightY=150;
+let ballX=400, ballY=200;
+let ballDX=3.5, ballDY=2;
+
+let leftScore=0, rightScore=0;
+let time=60, gameOver=true;
+let aiMode=false;
+let keys={};
+
+// 音
+let hitSound = new Audio("https://www.soundjay.com/button/sounds/button-16.mp3");
+
+// エフェクト
+let effects=[];
+
+// オンライン
+let peer = new Peer();
+let conn;
+
+// START
+function startGame(){
+  leftScore=0;
+  rightScore=0;
+  time=60;
+  gameOver=false;
+  reset();
+}
+
+// 接続
+function joinRoom(){
+  let room = document.getElementById("room").value;
+  conn = peer.connect(room);
+
+  conn.on("data", data=>{
+    rightY = data.y;
+  });
+}
+
+// 自分ID表示
+peer.on("open", id=>{
+  console.log("あなたのID:",id);
+  alert("このIDを友達に送る👇\n"+id);
+});
+
+// タイマー
+setInterval(()=>{
+  if(!gameOver){
+    time--;
+    if(time<=0) gameOver=true;
+  }
+},1000);
+
+// 更新
+function update(){
+  if(gameOver) return;
+
+  if(keys.up1) leftY-=5;
+  if(keys.down1) leftY+=5;
+
+  if(aiMode){
+    if(rightY+50<ballY) rightY+=3;
+    else rightY-=3;
+  } else {
+    if(keys.up2) rightY-=5;
+    if(keys.down2) rightY+=5;
+  }
+
+  // 送信
+  if(conn) conn.send({y:leftY});
+
+  ballX+=ballDX;
+  ballY+=ballDY;
+
+  if(ballY<0||ballY>400) ballDY*=-1;
+
+  // ヒット
+  if(ballX<20 && ballY>leftY && ballY<leftY+100){
+    hit(true);
+  }
+
+  if(ballX>780 && ballY>rightY && ballY<rightY+100){
+    hit(false);
+  }
+
+  // スピード制限
+  let max=10;
+  if(ballDX>max) ballDX=max;
+  if(ballDX<-max) ballDX=-max;
+
+  if(ballX<0){ rightScore++; reset(); }
+  if(ballX>800){ leftScore++; reset(); }
+}
+
+// ヒット処理
+function hit(left){
+  ballDX = left ? Math.abs(ballDX) : -Math.abs(ballDX);
+
+  // 強打
+  if((left && keys.hit1)||( !left && keys.hit2)){
+    ballDX*=1.4;
+    ballDY*=1.2;
+  }
+
+  // 音
+  hitSound.currentTime=0;
+  hitSound.play();
+
+  // エフェクト
+  effects.push({x:ballX,y:ballY,size:10});
+}
+
+// リセット
+function reset(){
+  ballX=400;
+  ballY=200;
+  ballDX=(Math.random()>0.5?1:-1)*3.5;
+  ballDY=2;
+}
+
+// 描画
+function draw(){
+  ctx.fillStyle="#2e8b57";
+  ctx.fillRect(0,0,800,400);
+
+  ctx.strokeStyle="white";
+  ctx.strokeRect(0,0,800,400);
+
+  ctx.beginPath();
+  ctx.moveTo(400,0);
+  ctx.lineTo(400,400);
+  ctx.stroke();
+
+  // ラケット
+  ctx.fillStyle="red";
+  ctx.fillRect(0,leftY,10,100);
+
+  ctx.fillStyle="blue";
+  ctx.fillRect(790,rightY,10,100);
+
+  // ボール
+  ctx.beginPath();
+  ctx.arc(ballX,ballY,8,0,Math.PI*2);
+  ctx.fill();
+
+  // エフェクト
+  effects.forEach((e,i)=>{
+    ctx.beginPath();
+    ctx.arc(e.x,e.y,e.size,0,Math.PI*2);
+    ctx.stroke();
+    e.size+=2;
+    if(e.size>30) effects.splice(i,1);
+  });
+
+  ctx.font="25px sans-serif";
+  ctx.fillText(leftScore,200,40);
+  ctx.fillText(rightScore,580,40);
+  ctx.fillText("残り:"+time+"秒",320,30);
+
+  if(gameOver){
+    ctx.font="40px sans-serif";
+    ctx.fillText("GAME OVER",250,200);
+  }
+}
+
+// ループ
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+
+// コピー防止
+document.addEventListener("contextmenu",e=>e.preventDefault());
+document.addEventListener("selectstart",e=>e.preventDefault());
+</script>
+
+</body>
+</html>
